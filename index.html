@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Pro Racing: Real Colossus</title>
+    <style>
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body { margin: 0; background: #87CEEB; overflow: hidden; font-family: 'Arial Black', sans-serif; }
+        canvas { display: block; width: 100vw; height: 100vh; }
+
+        #hud {
+            position: absolute; top: 15px; width: 100%; display: flex;
+            justify-content: space-around; color: white; z-index: 10; pointer-events: none;
+            text-shadow: 2px 2px 4px #000;
+        }
+        .stat { background: rgba(0,0,0,0.6); padding: 10px 20px; border-radius: 15px; border: 1px solid #fff; }
+
+        .overlay {
+            position: absolute; inset: 0; display: none; flex-direction: column; 
+            align-items: center; justify-content: center; color: white; z-index: 50; text-align: center;
+        }
+        #game-over { background: rgba(20,0,0,0.95); }
+        #victory { background: radial-gradient(circle, #4a3500, #1a1a1a); }
+        
+        .btn-restart {
+            margin-top: 30px; padding: 20px 50px; font-size: 22px; 
+            background: #fff; border: none; border-radius: 50px; font-weight: bold; box-shadow: 0 0 20px #00ffcc;
+        }
+
+        #controls {
+            position: absolute; bottom: 20px; width: 100%;
+            display: flex; justify-content: space-between; padding: 0 40px; z-index: 20;
+        }
+        .btn {
+            width: 100px; height: 90px; background: rgba(255, 255, 255, 0.2);
+            border: 3px solid #fff; border-radius: 20px; color: white;
+            display: flex; align-items: center; justify-content: center; font-weight: bold;
+        }
+        .btn-gas { background: rgba(0, 255, 204, 0.3); border-color: #00ffcc; width: 180px; }
+    </style>
+</head>
+<body>
+
+    <div id="hud">
+        <div class="stat">NÍVEL: <span id="levelTxt">1</span></div>
+        <div class="stat">PROGRESSO: <span id="distTxt">0%</span></div>
+    </div>
+
+    <div id="game-over" class="overlay">
+        <h1 style="font-size: 60px;">DESTRUÍDO! 💥</h1>
+        <p id="death-reason">O colosso azul barrou seu caminho.</p>
+        <button class="btn-restart" onclick="resetGame()">RECOMEÇAR</button>
+    </div>
+
+    <div id="victory" class="overlay">
+        <h1 style="color: #ffd700; font-size: 60px;">LENDA DAS PISTAS! 🏆</h1>
+        <p>Você dominou os 10 níveis e venceu os gigantes!</p>
+        <button class="btn-restart" onclick="resetGame()">CORRER NOVAMENTE</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="controls">
+        <div style="display: flex; gap: 20px;">
+            <div class="btn" id="btnLeft">ESQ</div>
+            <div class="btn" id="btnRight">DIR</div>
+        </div>
+        <div class="btn btn-gas" id="btnGas">ACELERAR</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        let w, h, speed = 0, position = 0, playerX = 0, level = 1;
+        let inputs = { left: false, right: false, gas: false };
+        let obstacles = [];
+        let isGameOver = false;
+        const finishLine = 120000;
+
+        function resize() {
+            w = canvas.width = window.innerWidth;
+            h = canvas.height = window.innerHeight;
+        }
+        window.onresize = resize;
+        resize();
+
+        function createObstacles() {
+            obstacles = [];
+            // Carros espalhados aleatoriamente pela pista (x entre -0.8 e 0.8)
+            for(let i=0; i<5; i++) {
+                obstacles.push({ 
+                    z: 15000 + (i * 25000), 
+                    x: (Math.random() * 1.6 - 0.8) 
+                });
+            }
+        }
+        createObstacles();
+
+        function resetGame() {
+            speed = 0; position = 0; playerX = 0; level = 1;
+            isGameOver = false;
+            document.getElementById('game-over').style.display = 'none';
+            document.getElementById('victory').style.display = 'none';
+            createObstacles();
+            draw();
+        }
+
+        const setupBtn = (id, key) => {
+            const el = document.getElementById(id);
+            el.addEventListener('touchstart', (e) => { e.preventDefault(); inputs[key] = true; });
+            el.addEventListener('touchend', () => inputs[key] = false);
+            el.addEventListener('mousedown', () => inputs[key] = true);
+            el.addEventListener('mouseup', () => inputs[key] = false);
+        };
+        setupBtn('btnLeft', 'left'); setupBtn('btnRight', 'right'); setupBtn('btnGas', 'gas');
+
+        function drawCar(x, y, scale, colorMain, colorDark) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(scale, scale);
+
+            // Sombra no chão
+            ctx.fillStyle = "rgba(0,0,0,0.3)";
+            ctx.beginPath(); ctx.ellipse(0, 5, 80, 20, 0, 0, Math.PI*2); ctx.fill();
+
+            // Carroceria (Gradiente Metálico)
+            let grad = ctx.createLinearGradient(-70, 0, 70, 0);
+            grad.addColorStop(0, colorDark);
+            grad.addColorStop(0.5, colorMain);
+            grad.addColorStop(1, colorDark);
+            
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.roundRect(-75, -40, 150, 60, 15);
+            ctx.fill();
+
+            // Cabine / Vidros
+            ctx.fillStyle = "#111";
+            ctx.beginPath();
+            ctx.roundRect(-55, -75, 110, 45, [30, 30, 5, 5]);
+            ctx.fill();
+
+            // Aerofólio Traseiro
+            ctx.fillStyle = colorDark;
+            ctx.fillRect(-85, -50, 170, 10);
+            ctx.fillRect(-80, -50, 10, 40);
+            ctx.fillRect(70, -50, 10, 40);
+
+            // Luzes traseiras
+            ctx.fillStyle = "#ff0000";
+            ctx.fillRect(-65, -10, 30, 15);
+            ctx.fillRect(35, -10, 30, 15);
+
+            ctx.restore();
+        }
+
+        function draw() {
+            if (isGameOver) return;
+
+            // Fundo Dinâmico
+            ctx.fillStyle = (level === 10) ? "#222" : "#87CEEB"; 
+            ctx.fillRect(0, 0, w, h);
+            ctx.fillStyle = (level === 10) ? "#000" : "#2d8a2d"; 
+            ctx.fillRect(0, h/2, w, h/2);
+
+            // Física
+            if (inputs.gas) speed = Math.min(speed + 3, 200 + (level * 5));
+            else speed = Math.max(speed - 5, 0);
+            
+            if (inputs.left) playerX -= 0.06;
+            if (inputs.right) playerX += 0.06;
+            position += speed;
+
+            // Níveis
+            if (position >= finishLine) {
+                if (level < 10) { level++; position = 0; createObstacles(); }
+                else { isGameOver = true; document.getElementById('victory').style.display = 'flex'; return; }
+            }
+
+            // Colisão Mureta
+            if (Math.abs(playerX) > 0.94) {
+                isGameOver = true;
+                document.getElementById('death-reason').innerText = "Você moeu o carro na mureta!";
+                document.getElementById('game-over').style.display = 'flex';
+            }
+
+            const horizon = h * 0.45;
+            const roadW = 2200;
+            const segL = 400;
+
+            // Renderizar Estrada
+            for (let n = 65; n > 0; n--) {
+                const z = n * segL - (position % segL);
+                const scale = 800 / (800 + z);
+                const x = w/2 - (playerX * roadW * scale);
+                const y = horizon + (500 * scale);
+                const width = roadW * scale;
+
+                ctx.fillStyle = (level === 10) ? 
+                    ((Math.floor((position+z)/segL) % 2) ? "#ffd700" : "#222") :
+                    ((Math.floor((position+z)/segL) % 2) ? "#333" : "#3a3a3a");
+                
+                ctx.fillRect(x - width, y, width * 2, 35);
+
+                // Muretas Laterais
+                ctx.fillStyle = "#888";
+                ctx.fillRect(x - width - 15*scale, y - 60*scale, 15*scale, 60*scale);
+                ctx.fillRect(x + width, y - 60*scale, 15*scale, 60*scale);
+            }
+
+            // CARROS AZUIS REAIS (8x maiores)
+            obstacles.forEach(obs => {
+                let relZ = obs.z - position;
+                if (relZ > -5000 && relZ < 30000) {
+                    const scale = 800 / (800 + relZ);
+                    const ox = w/2 + (obs.x - playerX) * roadW * scale;
+                    const oy = horizon + (500 * scale);
+                    
+                    if (relZ > 0) {
+                        drawCar(ox, oy, scale * 8, "#0066ff", "#002266");
+                    }
+                    
+                    // Colisão (caixa de colisão enorme para carros 8x maiores)
+                    if (relZ < 1500 && relZ > -500 && Math.abs(ox - w/2) < (600 * scale)) {
+                        isGameOver = true;
+                        document.getElementById('death-reason').innerText = "Um colosso azul te esmagou!";
+                        document.getElementById('game-over').style.display = 'flex';
+                    }
+                }
+                if (relZ < -15000) obs.z += 120000;
+            });
+
+            // Carro do Jogador (Vermelho)
+            drawCar(w/2, h * 0.9, 1.2, "#ff0000", "#660000");
+
+            // UI
+            document.getElementById('levelTxt').innerText = level;
+            document.getElementById('distTxt').innerText = Math.floor((position/finishLine)*100) + "%";
+
+            requestAnimationFrame(draw);
+        }
+        draw();
+    </script>
+</body>
+</html>
